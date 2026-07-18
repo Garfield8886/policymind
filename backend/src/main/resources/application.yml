@@ -1,0 +1,17 @@
+spring:
+  application:
+    name: policymind-api
+  datasource:
+    url: ${DATABASE_URL:jdbc:mysql://mysql:3306/policymind?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai}
+    username: ${DATABASE_USER:policymind}
+    password: ${DATABASE_PASSWORD:change-me-local}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  jackson:
+    default-property-inclusion: non_null
+server:
+  port: ${SERVER_PORT:8080}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

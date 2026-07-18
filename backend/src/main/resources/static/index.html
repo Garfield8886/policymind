@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PolicyMind · 政策与服务公告监测</title>
+  <style>
+    :root { --ink:#172033; --muted:#64748b; --line:#e5e7eb; --blue:#1d4ed8; --pale:#eff6ff; --card:#fff; --green:#166534; --orange:#b45309; }
+    * { box-sizing:border-box; } body { margin:0; color:var(--ink); background:#f6f8fc; font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif; }
+    header { color:#fff; background:linear-gradient(120deg,#0f2f6b,#1556b7); padding:28px max(24px,calc((100vw - 1120px)/2)); } h1 { margin:0; font-size:26px; } header p { margin:6px 0 0; opacity:.8; }
+    main { max-width:1120px; margin:28px auto; padding:0 24px; } .metrics { display:grid; grid-template-columns:repeat(4,1fr); gap:16px; margin-bottom:24px; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; box-shadow:0 1px 2px #0f172a08; } .label { color:var(--muted); font-size:13px; } .value { margin-top:4px; font-size:27px; font-weight:700; } .sub { color:var(--muted); font-size:12px; margin-top:4px; }
+    .section { display:flex; justify-content:space-between; gap:12px; align-items:center; margin:28px 0 12px; } h2 { margin:0; font-size:18px; } button { border:0; border-radius:8px; padding:9px 13px; color:#fff; background:var(--blue); cursor:pointer; font:inherit; } button.secondary { color:#1e40af; background:var(--pale); } button.warn { background:var(--orange); } button:disabled { opacity:.55; cursor:wait; }
+    .controls { display:grid; grid-template-columns:1.2fr 1fr; gap:16px; } .task-name { font-weight:650; margin:5px 0 10px; } .form-row { display:flex; align-items:center; gap:9px; flex-wrap:wrap; } input[type="time"] { border:1px solid var(--line); border-radius:7px; padding:8px; color:var(--ink); font:inherit; }
+    .hint { color:var(--muted); font-size:13px; margin:7px 0 0; } .status { color:var(--green); } .error { color:#b91c1c; }
+    .filter { display:flex; gap:8px; align-items:center; flex-wrap:wrap; } .filter button { padding:6px 10px; font-size:13px; } .filter button.active { background:#0f3c96; }
+    .table-card { padding:0; overflow:hidden; } table { width:100%; border-collapse:collapse; } th { color:var(--muted); background:#fafafa; font-size:12px; font-weight:600; text-align:left; } th,td { padding:13px 16px; border-bottom:1px solid var(--line); vertical-align:top; } tr:last-child td { border:0; }
+    .title { max-width:430px; font-weight:600; } a { color:var(--blue); text-decoration:none; } a:hover { text-decoration:underline; } .source,.time { color:var(--muted); font-size:13px; } .time { white-space:nowrap; } .empty { padding:42px; color:var(--muted); text-align:center; }
+    .pill { display:inline-block; margin:6px 4px 0 0; padding:2px 7px; border-radius:999px; color:#1e40af; background:var(--pale); font-size:12px; }.pill.keyword { color:#075985; background:#e0f2fe; }
+    @media(max-width:760px) { .metrics,.controls { grid-template-columns:1fr; } th:nth-child(2),td:nth-child(2) { display:none; } main { padding:0 14px; } header { padding:24px 14px; } .section { align-items:flex-start; flex-direction:column; } }
+  </style>
+</head>
+<body>
+  <header><h1>PolicyMind</h1><p>北京市税务服务公告监测台</p></header>
+  <main>
+    <div class="metrics">
+      <div class="card"><div class="label">服务状态</div><div class="value status" id="health">加载中</div></div>
+      <div class="card"><div class="label">已入库文章</div><div class="value" id="articleCount">—</div><div class="sub" id="keywordCount">—</div></div>
+      <div class="card"><div class="label">启用监测任务</div><div class="value" id="taskCount">—</div></div>
+      <div class="card"><div class="label">Firecrawl 剩余额度</div><div class="value" id="credits">—</div><div class="sub" id="creditDetail">正在读取…</div></div>
+    </div>
+    <div class="controls">
+      <section class="card"><div class="label">定时采集</div><div class="task-name" id="taskName">正在加载任务…</div><div class="form-row"><input id="scheduleTime" type="time"><button class="secondary" onclick="saveSchedule()">保存时间</button></div><p class="hint">每天按北京时间自动采集一次，只检索近一个月的信息。</p></section>
+      <section class="card"><div class="label">手动采集</div><div class="task-name">立即执行当前监测任务</div><button class="warn" id="runButton" onclick="runNow()">立即采集（消耗额度）</button><p class="hint" id="runHint">执行请求会在约 15 秒内由采集服务领取。</p></section>
+    </div>
+    <div class="section"><h2>最新采集结果</h2><div class="filter" id="filters"><button class="active" onclick="setFilter('')">全部</button><button class="secondary" onclick="load()">刷新</button></div></div>
+    <div class="card table-card"><table><thead><tr><th>标题与链接</th><th>关键词命中</th><th>来源</th><th>采集时间</th></tr></thead><tbody id="articles"><tr><td colspan="4" class="empty">正在加载…</td></tr></tbody></table></div>
+  </main>
+  <script>
+    let allArticles = [], tasks = [], activeKeyword = '';
+    const esc = value => String(value ?? '').replace(/[&<>'"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
+    const fmt = value => value ? new Intl.DateTimeFormat('zh-CN',{dateStyle:'medium',timeStyle:'short'}).format(new Date(value)) : '—';
+    function timeFromCron(cron) { const p = String(cron || '').split(' '); return p.length >= 3 ? `${String(p[2]).padStart(2,'0')}:${String(p[1]).padStart(2,'0')}` : '22:00'; }
+    function render() {
+      const articles = activeKeyword ? allArticles.filter(a => String(a.keywords || '').split('、').includes(activeKeyword)) : allArticles;
+      document.querySelector('#articles').innerHTML = articles.length ? articles.map(a => `<tr><td class="title"><a href="${esc(a.canonicalUrl)}" target="_blank" rel="noreferrer">${esc(a.title || '未提取标题')}</a><div><span class="pill">${esc(a.category)}</span></div></td><td>${a.keywords ? String(a.keywords).split('、').map(k => `<span class="pill keyword">${esc(k)}</span>`).join('') : '<span class="source">未标注</span>'}</td><td class="source">${esc(a.sourceName || '未关联来源')}</td><td class="time">${fmt(a.capturedAt)}</td></tr>`).join('') : '<tr><td colspan="4" class="empty">当前筛选条件下暂无结果</td></tr>';
+    }
+    function setFilter(keyword) { activeKeyword = keyword; [...document.querySelectorAll('#filters button')].forEach(b => b.classList.toggle('active', b.dataset.keyword === keyword)); render(); }
+    function renderFilters() { const names = [...new Set(allArticles.flatMap(a => String(a.keywords || '').split('、').filter(Boolean)))]; const filters = document.querySelector('#filters'); filters.innerHTML = `<button class="${!activeKeyword ? 'active' : ''}" data-keyword="" onclick="setFilter('')">全部</button>${names.map(k => `<button data-keyword="${esc(k)}" onclick="setFilter('${esc(k)}')">${esc(k)}</button>`).join('')}<button class="secondary" onclick="load()">刷新</button>`; }
+    async function load() {
+      try {
+        const [health, articleData, taskData, usage] = await Promise.all([
+          fetch('/api/v1/health').then(r => r.json()), fetch('/api/v1/articles?limit=100').then(r => r.json()), fetch('/api/v1/tasks').then(r => r.json()), fetch('/api/v1/firecrawl/usage').then(r => r.json()).catch(() => ({available:false}))
+        ]);
+        allArticles = articleData; tasks = taskData;
+        document.querySelector('#health').textContent = health.status === 'UP' ? '运行中' : health.status;
+        document.querySelector('#articleCount').textContent = allArticles.length;
+        document.querySelector('#taskCount').textContent = tasks.filter(t => t.enabled).length;
+        const keywordNames = [...new Set(allArticles.flatMap(a => String(a.keywords || '').split('、').filter(Boolean)))]; document.querySelector('#keywordCount').textContent = `已命中 ${keywordNames.length} 个关键词`;
+        if (usage.available) { document.querySelector('#credits').textContent = usage.remainingCredits.toLocaleString(); document.querySelector('#creditDetail').textContent = `本周期共 ${usage.planCredits.toLocaleString()} 额度`; } else { document.querySelector('#credits').textContent = '不可用'; document.querySelector('#creditDetail').textContent = '请检查 Firecrawl 配置或网络'; }
+        const task = tasks.find(t => t.enabled); if (task) { document.querySelector('#taskName').textContent = task.name; document.querySelector('#scheduleTime').value = timeFromCron(task.cronExpression); } else document.querySelector('#taskName').textContent = '没有启用中的任务';
+        renderFilters(); render();
+      } catch (error) { document.querySelector('#health').textContent = '连接失败'; document.querySelector('#health').className = 'value error'; document.querySelector('#articles').innerHTML = '<tr><td colspan="4" class="empty">暂时无法加载数据</td></tr>'; }
+    }
+    async function saveSchedule() { const task = tasks.find(t => t.enabled); if (!task) return; const response = await fetch(`/api/v1/tasks/${task.id}/schedule`, {method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({time:document.querySelector('#scheduleTime').value})}); if (!response.ok) return alert('保存失败，请检查时间'); await load(); alert('定时采集时间已保存'); }
+    async function runNow() { const task = tasks.find(t => t.enabled); if (!task) return; if (!confirm('本次采集会消耗 Firecrawl 额度，确定立即执行吗？')) return; const button = document.querySelector('#runButton'); button.disabled = true; try { const response = await fetch(`/api/v1/tasks/${task.id}/runs`,{method:'POST'}); if (!response.ok) throw new Error(); document.querySelector('#runHint').textContent = '已加入队列，采集完成后刷新页面即可查看结果。'; } catch { document.querySelector('#runHint').textContent = '请求提交失败，请稍后重试。'; } finally { button.disabled = false; } }
+    load();
+  </script>
+</body>
+</html>
